@@ -4,11 +4,15 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 type ExcelRow = Record<string, string>;
 
-type ParseResponse = {
+type WorkbookSheet = {
   sheetName: string;
-  fileFormat: 'xlsx' | 'csv';
   headers: string[];
   rows: ExcelRow[];
+};
+
+type ParseResponse = {
+  fileFormat: 'xlsx' | 'csv';
+  sheets: WorkbookSheet[];
 };
 
 @Component({
@@ -23,15 +27,21 @@ export class App {
   protected readonly sheetName = signal('Sheet1');
   protected readonly fileFormat = signal<'xlsx' | 'csv'>('xlsx');
   protected readonly fileName = signal('edited-workbook.xlsx');
-  protected readonly headers = signal<string[]>([]);
-  protected readonly rows = signal<ExcelRow[]>([]);
+  protected readonly sheets = signal<WorkbookSheet[]>([]);
+  protected readonly activeSheetName = signal('Sheet1');
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly status = signal('Upload an Excel file to start editing.');
 
+  protected readonly activeSheet = computed(() =>
+    this.sheets().find((sheet) => sheet.sheetName === this.activeSheetName()) ?? this.sheets()[0],
+  );
+  protected readonly sheetTabs = computed(() => this.sheets().map((sheet) => sheet.sheetName));
+  protected readonly headers = computed(() => this.activeSheet()?.headers ?? []);
+  protected readonly rows = computed(() => this.activeSheet()?.rows ?? []);
   protected readonly rowCount = computed(() => this.rows().length);
   protected readonly columnCount = computed(() => this.headers().length);
-  protected readonly canDownload = computed(() => this.headers().length > 0);
+  protected readonly canDownload = computed(() => this.sheets().length > 0);
 
   protected onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
@@ -46,9 +56,10 @@ export class App {
   }
 
   protected updateCell(rowIndex: number, header: string, value: string): void {
-    this.rows.update((rows) =>
-      rows.map((row, index) => (index === rowIndex ? { ...row, [header]: value } : row)),
-    );
+    this.updateActiveSheet((sheet) => ({
+      ...sheet,
+      rows: sheet.rows.map((row, index) => (index === rowIndex ? { ...row, [header]: value } : row)),
+    }));
   }
 
   protected addRow(): void {
@@ -57,21 +68,35 @@ export class App {
       return accumulator;
     }, {});
 
-    this.rows.update((rows) => [...rows, blankRow]);
+    this.updateActiveSheet((sheet) => ({
+      ...sheet,
+      rows: [...sheet.rows, blankRow],
+    }));
     this.status.set('Added a blank row.');
   }
 
   protected removeRow(rowIndex: number): void {
-    this.rows.update((rows) => rows.filter((_, index) => index !== rowIndex));
+    this.updateActiveSheet((sheet) => ({
+      ...sheet,
+      rows: sheet.rows.filter((_, index) => index !== rowIndex),
+    }));
     this.status.set('Removed a row.');
+  }
+
+  protected setActiveSheet(sheetName: string): void {
+    if (this.activeSheetName() === sheetName) {
+      return;
+    }
+
+    this.activeSheetName.set(sheetName);
   }
 
   protected resetWorkbook(): void {
     this.sheetName.set('Sheet1');
     this.fileFormat.set('xlsx');
     this.fileName.set('edited-workbook.xlsx');
-    this.headers.set([]);
-    this.rows.set([]);
+    this.sheets.set([]);
+    this.activeSheetName.set('Sheet1');
     this.error.set(null);
     this.status.set('Upload an Excel file to start editing.');
   }
@@ -86,11 +111,9 @@ export class App {
     this.error.set(null);
 
     const payload = {
-      sheetName: this.sheetName(),
       fileFormat: this.fileFormat(),
       fileName: this.fileName(),
-      headers: this.headers(),
-      rows: this.rows(),
+      sheets: this.sheets(),
     };
 
     this.http
@@ -128,15 +151,33 @@ export class App {
 
     this.http.post<ParseResponse>('/api/excel/parse', formData).subscribe({
       next: (response) => {
-        const headers = response.headers.length > 0 ? response.headers : this.deriveHeaders(response.rows);
-        const normalizedRows = response.rows.map((row) => this.normalizeRow(row, headers));
-
-        this.sheetName.set(response.sheetName || 'Sheet1');
         this.fileFormat.set(response.fileFormat || this.detectFileFormat(file.name));
         this.fileName.set(this.buildEditedFileName(file.name, this.fileFormat()));
-        this.headers.set(headers);
-        this.rows.set(normalizedRows);
-        this.status.set(`Loaded ${file.name} with ${normalizedRows.length} editable row(s).`);
+        const sheets = (response.sheets || []).map((sheet, index) => ({
+          sheetName: sheet.sheetName || `Sheet ${index + 1}`,
+          headers: sheet.headers.length > 0 ? sheet.headers : this.deriveHeaders(sheet.rows),
+          rows: [],
+        }));
+
+        const normalizedSheets = (response.sheets || []).map((sheet, index) => {
+          const headers = sheets[index]?.headers ?? [];
+          return {
+            sheetName: sheet.sheetName || `Sheet ${index + 1}`,
+            headers,
+            rows: sheet.rows.map((row) => this.normalizeRow(row, headers)),
+          };
+        });
+
+        this.sheets.set(normalizedSheets);
+        this.activeSheetName.set(normalizedSheets[0]?.sheetName || 'Sheet1');
+        this.sheetName.set(normalizedSheets[0]?.sheetName || 'Sheet1');
+        const firstSheetRows = normalizedSheets[0]?.rows.length ?? 0;
+        const firstSheetName = normalizedSheets[0]?.sheetName || 'Sheet1';
+        this.status.set(
+          normalizedSheets.length > 1
+            ? `Loaded ${file.name} with ${normalizedSheets.length} sheet(s).`
+            : `Loaded ${file.name} with ${firstSheetRows} editable row(s).`,
+        );
         this.loading.set(false);
       },
       error: (error: HttpErrorResponse) => {
@@ -207,5 +248,13 @@ export class App {
     }
 
     return 'Something went wrong while processing the workbook.';
+  }
+
+  private updateActiveSheet(updater: (sheet: WorkbookSheet) => WorkbookSheet): void {
+    const activeSheetName = this.activeSheetName();
+
+    this.sheets.update((sheets) =>
+      sheets.map((sheet) => (sheet.sheetName === activeSheetName ? updater(sheet) : sheet)),
+    );
   }
 }
