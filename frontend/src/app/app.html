@@ -1,0 +1,91 @@
+<main class="page-shell">
+  
+
+  @if (error()) {
+    <p class="error-banner">{{ error() }}</p>
+  }
+
+  <section class="table-card">
+    <div class="table-toolbar">
+      <div class="toolbar-controls">
+        <div class="left-controls">
+          <label class="upload-button">
+            <input type="file" accept=".xlsx,.xls,.csv" (change)="onFileSelected($event)" />
+            <span>Upload file</span>
+          </label>
+        </div>
+
+        @if (headers().length > 0) {
+          <div class="center-controls">
+            <div class="filename-edit">
+              <label class="filename-label">Save as</label>
+              <input
+                type="text"
+                class="filename-input"
+                [ngModel]="fileName()"
+                (ngModelChange)="fileName.set($event)"
+              />
+            </div>
+
+            <div class="counts">
+              <div class="box">
+                <span class="label">Rows</span>
+                <span class="value">{{ rowCount() }}</span>
+              </div>
+              <div class="box">
+                <span class="label">Columns</span>
+                <span class="value">{{ columnCount() }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="right-controls">
+            <button type="button" class="primary-button download-button" (click)="downloadWorkbook()" [disabled]="loading()">
+              {{ loading() ? 'Processing...' : 'Download' }}
+            </button>
+          </div>
+        }
+      </div>
+    </div>
+
+    @if (headers().length > 0) {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              @for (header of headers(); track header) {
+                <th>{{ header }}</th>
+              }
+              <th class="row-actions-column">Row</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            @for (row of rows(); track $index; let rowIndex = $index) {
+              <tr>
+                @for (header of headers(); track header) {
+                  <td>
+                    <input
+                      type="text"
+                      [ngModel]="row[header]"
+                      (ngModelChange)="updateCell(rowIndex, header, $event)"
+                      [name]="'cell-' + rowIndex + '-' + header"
+                    />
+                  </td>
+                }
+                <td class="row-actions-cell">
+                  <button type="button" class="ghost-button" (click)="removeRow(rowIndex)">Remove</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <section class="empty-state">
+        <h2>No workbook loaded yet</h2>
+        <p>Upload an Excel file to display its first sheet as editable data.</p>
+      </section>
+    }
+  </section>
+</main>

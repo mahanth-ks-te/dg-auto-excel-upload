@@ -1,0 +1,15 @@
+html,
+body {
+	height: 100%;
+}
+
+body {
+	margin: 0;
+	font-family: Inter, "Segoe UI", Arial, sans-serif;
+	background: #07111f;
+}
+
+* {
+	box-sizing: border-box;
+}
+/* You can add global styles to this file, and also import other style files */

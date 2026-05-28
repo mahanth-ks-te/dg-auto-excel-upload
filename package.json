@@ -1,0 +1,12 @@
+{
+  "name": "dg-auto",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently \"npm --prefix backend run dev\" \"npm --prefix frontend run start\"",
+    "backend": "npm --prefix backend run dev",
+    "frontend": "npm --prefix frontend run start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
